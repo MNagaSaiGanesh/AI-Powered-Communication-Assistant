@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI-Powered Communication Assistant</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        .priority-urgent {
+            border-left: 4px solid #dc3545;
+            background-color: #fff5f5;
+        }
+        .priority-normal {
+            border-left: 4px solid #28a745;
+            background-color: #f8fff8;
+        }
+        .sentiment-positive {
+            color: #28a745;
+        }
+        .sentiment-negative {
+            color: #dc3545;
+        }
+        .sentiment-neutral {
+            color: #6c757d;
+        }
+        .email-card {
+            transition: transform 0.2s;
+            margin-bottom: 15px;
+        }
+        .email-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+        }
+        .stats-card {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border-radius: 10px;
+            padding: 20px;
+            margin-bottom: 20px;
+        }
+        .chart-container {
+            background: white;
+            border-radius: 10px;
+            padding: 20px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
+        }
+        .filter-buttons {
+            margin-bottom: 20px;
+        }
+        .loading {
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <nav class="navbar navbar-dark bg-dark">
+        <div class="container-fluid">
+            <span class="navbar-brand mb-0 h1">
+                <i class="fas fa-robot me-2"></i>AI Communication Assistant
+            </span>
+            <button class="btn btn-outline-light" onclick="processEmails()">
+                <i class="fas fa-sync-alt me-2"></i>Process Emails
+            </button>
+        </div>
+    </nav>
+
+    <div class="container-fluid mt-4">
+        <!-- Analytics Section -->
+        <div class="row">
+            <div class="col-md-3">
+                <div class="stats-card">
+                    <h5><i class="fas fa-envelope me-2"></i>Total Emails</h5>
+                    <h2 id="totalEmails">0</h2>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="stats-card">
+                    <h5><i class="fas fa-exclamation-triangle me-2"></i>Urgent</h5>
+                    <h2 id="urgentEmails">0</h2>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="stats-card">
+                    <h5><i class="fas fa-check-circle me-2"></i>Resolved</h5>
+                    <h2 id="resolvedEmails">0</h2>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="stats-card">
+                    <h5><i class="fas fa-clock me-2"></i>Pending</h5>
+                    <h2 id="pendingEmails">0</h2>
+                </div>
+            </div>
+        </div>
+
+        <!-- Charts Section -->
+        <div class="row">
+            <div class="col-md-6">
+                <div class="chart-container">
+                    <h5>Sentiment Analysis</h5>
+                    <canvas id="sentimentChart"></canvas>
+                </div>
+            </div>
+            <div class="col-md-6">
+                <div class="chart-container">
+                    <h5>Email Status</h5>
+                    <canvas id="statusChart"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <!-- Filters -->
+        <div class="filter-buttons">
+            <button class="btn btn-primary me-2" onclick="filterEmails('all')">All</button>
+            <button class="btn btn-warning me-2" onclick="filterEmails('urgent')">Urgent</button>
+            <button class="btn btn-success me-2" onclick="filterEmails('resolved')">Resolved</button>
+            <button class="btn btn-secondary me-2" onclick="filterEmails('pending')">Pending</button>
+        </div>
+
+        <!-- Loading Indicator -->
+        <div class="loading text-center">
+            <div class="spinner-border text-primary" role="status">
+                <span class="visually-hidden">Loading...</span>
+            </div>
+            <p>Processing emails...</p>
+        </div>
+
+        <!-- Emails List -->
+        <div id="emailsList">
+            <!-- Emails will be loaded here -->
+        </div>
+    </div>
+
+    <!-- Email Modal -->
+    <div class="modal fade" id="emailModal" tabindex="-1">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Email Details</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div id="emailDetails"></div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+                    <button type="button" class="btn btn-success" onclick="markAsResolved()">Mark as Resolved</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        let currentEmails = [];
+        let currentFilter = 'all';
+
+        // Initialize dashboard
+        document.addEventListener('DOMContentLoaded', function() {
+            loadAnalytics();
+            loadEmails();
+        });
+
+        async function loadAnalytics() {
+            try {
+                const response = await fetch('/api/analytics');
+                const data = await response.json();
+                
+                if (data.success) {
+                    const analytics = data.analytics;
+                    document.getElementById('totalEmails').textContent = analytics.total_emails || 0;
+                    document.getElementById('urgentEmails').textContent = analytics.urgent_emails || 0;
+                    document.getElementById('resolvedEmails').textContent = analytics.resolved_emails || 0;
+                    document.getElementById('pendingEmails').textContent = analytics.pending_emails || 0;
+                    
+                    // Update charts
+                    updateSentimentChart(analytics.sentiment_breakdown);
+                    updateStatusChart(analytics.status_breakdown);
+                }
+            } catch (error) {
+                console.error('Error loading analytics:', error);
+            }
+        }
+
+        async function loadEmails() {
+            try {
+                const response = await fetch('/api/emails');
+                const data = await response.json();
+                
+                if (data.success) {
+                    currentEmails = data.emails;
+                    displayEmails(currentEmails);
+                }
+            } catch (error) {
+                console.error('Error loading emails:', error);
+            }
+        }
+
+        function displayEmails(emails) {
+            const container = document.getElementById('emailsList');
+            container.innerHTML = '';
+
+            if (emails.length === 0) {
+                container.innerHTML = '<div class="alert alert-info">No emails found.</div>';
+                return;
+            }
+
+            emails.forEach(email => {
+                const emailCard = createEmailCard(email);
+                container.appendChild(emailCard);
+            });
+        }
+
+        function createEmailCard(email) {
+            const card = document.createElement('div');
+            card.className = `card email-card ${email.priority === 'Urgent' ? 'priority-urgent' : 'priority-normal'}`;
+            
+            const priorityIcon = email.priority === 'Urgent' ? 'fas fa-exclamation-triangle text-danger' : 'fas fa-info-circle text-success';
+            const sentimentClass = `sentiment-${email.sentiment.toLowerCase()}`;
+            
+            card.innerHTML = `
+                <div class="card-body">
+                    <div class="row">
+                        <div class="col-md-8">
+                            <h6 class="card-title">
+                                <i class="${priorityIcon} me-2"></i>
+                                ${email.subject}
+                            </h6>
+                            <p class="card-text">
+                                <strong>From:</strong> ${email.sender}<br>
+                                <strong>Date:</strong> ${new Date(email.date).toLocaleString()}<br>
+                                <strong>Sentiment:</strong> <span class="${sentimentClass}">${email.sentiment}</span>
+                            </p>
+                            <p class="card-text">
+                                <small class="text-muted">${email.body.substring(0, 150)}...</small>
+                            </p>
+                        </div>
+                        <div class="col-md-4 text-end">
+                            <span class="badge bg-${email.priority === 'Urgent' ? 'danger' : 'success'} mb-2">${email.priority}</span><br>
+                            <span class="badge bg-${email.status === 'resolved' ? 'success' : 'warning'} mb-2">${email.status}</span><br>
+                            <button class="btn btn-sm btn-outline-primary" onclick="viewEmailDetails('${email.message_id}')">
+                                <i class="fas fa-eye me-1"></i>View Details
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            `;
+            
+            return card;
+        }
+
+        function viewEmailDetails(messageId) {
+            const email = currentEmails.find(e => e.message_id === messageId);
+            if (!email) return;
+
+            const detailsContainer = document.getElementById('emailDetails');
+            detailsContainer.innerHTML = `
+                <div class="row mb-3">
+                    <div class="col-md-6">
+                        <strong>From:</strong> ${email.sender}
+                    </div>
+                    <div class="col-md-6">
+                        <strong>Date:</strong> ${new Date(email.date).toLocaleString()}
+                    </div>
+                </div>
+                <div class="row mb-3">
+                    <div class="col-md-6">
+                        <strong>Subject:</strong> ${email.subject}
+                    </div>
+                    <div class="col-md-6">
+                        <strong>Priority:</strong> <span class="badge bg-${email.priority === 'Urgent' ? 'danger' : 'success'}">${email.priority}</span>
+                    </div>
+                </div>
+                <div class="mb-3">
+                    <strong>Email Body:</strong>
+                    <div class="border p-3 mt-2" style="background-color: #f8f9fa;">
+                        ${email.body}
+                    </div>
+                </div>
+                <div class="mb-3">
+                    <strong>Contact Information:</strong>
+                    <div class="border p-3 mt-2" style="background-color: #f8f9fa;">
+                        ${Object.keys(email.contact_info).length > 0 ? 
+                            Object.entries(email.contact_info).map(([key, value]) => 
+                                `<strong>${key}:</strong> ${Array.isArray(value) ? value.join(', ') : value}<br>`
+                            ).join('') : 
+                            'No contact information extracted'
+                        }
+                    </div>
+                </div>
+                <div class="mb-3">
+                    <strong>AI Generated Response:</strong>
+                    <div class="border p-3 mt-2" style="background-color: #e8f5e8;">
+                        ${email.ai_response || 'No response generated yet'}
+                    </div>
+                    <button class="btn btn-sm btn-outline-primary mt-2" onclick="editResponse('${email.message_id}')">
+                        <i class="fas fa-edit me-1"></i>Edit Response
+                    </button>
+                </div>
+            `;
+
+            // Store current email for modal actions
+            window.currentEmailId = messageId;
+            
+            const modal = new bootstrap.Modal(document.getElementById('emailModal'));
+            modal.show();
+        }
+
+        function editResponse(messageId) {
+            const email = currentEmails.find(e => e.message_id === messageId);
+            if (!email) return;
+
+            const newResponse = prompt('Edit the AI response:', email.ai_response || '');
+            if (newResponse !== null) {
+                updateEmailResponse(messageId, newResponse);
+            }
+        }
+
+        async function updateEmailResponse(messageId, response) {
+            try {
+                const response_data = await fetch(`/api/email/${messageId}/response`, {
+                    method: 'PUT',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({ response: response })
+                });
+
+                const data = await response_data.json();
+                if (data.success) {
+                    // Update local data
+                    const email = currentEmails.find(e => e.message_id === messageId);
+                    if (email) {
+                        email.ai_response = response;
+                    }
+                    alert('Response updated successfully!');
+                } else {
+                    alert('Error updating response: ' + data.error);
+                }
+            } catch (error) {
+                console.error('Error updating response:', error);
+                alert('Error updating response');
+            }
+        }
+
+        async function markAsResolved() {
+            if (!window.currentEmailId) return;
+
+            try {
+                const response = await fetch(`/api/email/${window.currentEmailId}/status`, {
+                    method: 'PUT',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({ status: 'resolved' })
+                });
+
+                const data = await response.json();
+                if (data.success) {
+                    // Update local data
+                    const email = currentEmails.find(e => e.message_id === window.currentEmailId);
+                    if (email) {
+                        email.status = 'resolved';
+                    }
+                    
+                    // Refresh display
+                    displayEmails(currentEmails);
+                    loadAnalytics();
+                    
+                    // Close modal
+                    const modal = bootstrap.Modal.getInstance(document.getElementById('emailModal'));
+                    modal.hide();
+                    
+                    alert('Email marked as resolved!');
+                } else {
+                    alert('Error updating status: ' + data.error);
+                }
+            } catch (error) {
+                console.error('Error updating status:', error);
+                alert('Error updating status');
+            }
+        }
+
+        async function processEmails() {
+            document.querySelector('.loading').style.display = 'block';
+            
+            try {
+                const response = await fetch('/api/process-emails', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    }
+                });
+
+                const data = await response.json();
+                if (data.success) {
+                    alert(`Successfully processed ${data.count} emails!`);
+                    loadEmails();
+                    loadAnalytics();
+                } else {
+                    alert('Error processing emails: ' + data.error);
+                }
+            } catch (error) {
+                console.error('Error processing emails:', error);
+                alert('Error processing emails');
+            } finally {
+                document.querySelector('.loading').style.display = 'none';
+            }
+        }
+
+        function filterEmails(filter) {
+            currentFilter = filter;
+            let filteredEmails = currentEmails;
+
+            if (filter === 'urgent') {
+                filteredEmails = currentEmails.filter(email => email.priority === 'Urgent');
+            } else if (filter === 'resolved') {
+                filteredEmails = currentEmails.filter(email => email.status === 'resolved');
+            } else if (filter === 'pending') {
+                filteredEmails = currentEmails.filter(email => email.status === 'pending');
+            }
+
+            displayEmails(filteredEmails);
+        }
+
+        function updateSentimentChart(sentimentData) {
+            const ctx = document.getElementById('sentimentChart').getContext('2d');
+            new Chart(ctx, {
+                type: 'doughnut',
+                data: {
+                    labels: ['Positive', 'Negative', 'Neutral'],
+                    datasets: [{
+                        data: [
+                            sentimentData.Positive || 0,
+                            sentimentData.Negative || 0,
+                            sentimentData.Neutral || 0
+                        ],
+                        backgroundColor: ['#28a745', '#dc3545', '#6c757d']
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false
+                }
+            });
+        }
+
+        function updateStatusChart(statusData) {
+            const ctx = document.getElementById('statusChart').getContext('2d');
+            new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: Object.keys(statusData),
+                    datasets: [{
+                        label: 'Number of Emails',
+                        data: Object.values(statusData),
+                        backgroundColor: ['#007bff', '#28a745', '#ffc107', '#dc3545']
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        y: {
+                            beginAtZero: true
+                        }
+                    }
+                }
+            });
+        }
+    </script>
+</body>
+</html>
